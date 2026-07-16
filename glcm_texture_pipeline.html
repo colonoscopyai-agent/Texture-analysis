@@ -1,0 +1,494 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texture → GLCM → Feature Space → Localization</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root{
+  --ink:#0E1418;
+  --panel:#161D23;
+  --panel2:#1B242C;
+  --raise:#212D36;
+  --line:#2A3742;
+  --line2:#374855;
+  --mist:#7C8A96;
+  --mist2:#A6B4BF;
+  --chalk:#DCE4EA;
+  --signal:#E9B44C;
+  --signal-dim:#7a5f26;
+  --display:'Space Grotesk', system-ui, sans-serif;
+  --mono:'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:
+    radial-gradient(1200px 600px at 70% -10%, #16222b 0%, transparent 60%),
+    var(--ink);
+  color:var(--chalk);
+  font-family:var(--mono);
+  -webkit-font-smoothing:antialiased;
+  line-height:1.4;
+  padding:22px;
+}
+.wrap{max-width:1180px;margin:0 auto}
+
+/* ---------- header + live pipeline ---------- */
+.masthead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:8px}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(20px,3.2vw,29px);letter-spacing:-.01em;margin:0;line-height:1.05}
+h1 .sub{display:block;color:var(--mist);font-size:13px;font-weight:400;letter-spacing:.02em;margin-top:6px;font-family:var(--mono)}
+.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mist)}
+
+.spine{display:flex;align-items:stretch;gap:0;margin:18px 0 22px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,var(--panel),#131a20);overflow:hidden}
+.stage{flex:1 1 0;min-width:150px;padding:12px 14px;display:flex;flex-direction:column;gap:5px;position:relative;transition:background .3s}
+.stage .n{font-size:10px;letter-spacing:.18em;color:var(--mist);text-transform:uppercase}
+.stage .t{font-family:var(--display);font-size:14px;font-weight:500;color:var(--mist2);letter-spacing:-.005em;transition:color .3s}
+.stage.active{background:rgba(233,180,76,.07)}
+.stage.active .t{color:var(--signal)}
+.stage.active .n{color:var(--signal)}
+.stage .bar{height:2px;border-radius:2px;background:var(--line);margin-top:2px;transition:background .3s}
+.stage.active .bar{background:var(--signal)}
+.link{flex:0 0 42px;display:flex;align-items:center;justify-content:center;color:var(--line2);position:relative;overflow:hidden}
+.link svg{width:100%;height:22px}
+.link .arw{stroke:var(--line2);transition:stroke .3s}
+.link.lit-fwd .fwd, .link.lit-rev .rev, .link.lit-both .arw{stroke:var(--signal)}
+.link .pulse{fill:var(--signal);opacity:0}
+.link.flow-fwd .pulse{animation:flowF .7s ease-out}
+.link.flow-rev .pulse{animation:flowR .7s ease-out}
+@keyframes flowF{0%{opacity:.9;transform:translateX(-16px)}100%{opacity:0;transform:translateX(16px)}}
+@keyframes flowR{0%{opacity:.9;transform:translateX(16px)}100%{opacity:0;transform:translateX(-16px)}}
+
+/* ---------- grid ---------- */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:linear-gradient(180deg,var(--panel),#141b21);border:1px solid var(--line);border-radius:12px;padding:16px 16px 18px}
+.card.act{border-color:var(--signal-dim);box-shadow:0 0 0 1px rgba(233,180,76,.15) inset}
+.chead{display:flex;align-items:center;gap:9px;margin-bottom:14px}
+.chead .dot{width:7px;height:7px;border-radius:50%;background:var(--line2);flex:none}
+.chead.on .dot{background:var(--signal);box-shadow:0 0 8px var(--signal)}
+.chead .lbl{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--mist)}
+.chead .idx{margin-left:auto;font-size:11px;color:var(--mist);letter-spacing:.1em}
+
+/* texture gallery */
+.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.swatch{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;background:#000;aspect-ratio:1;transition:border-color .15s, transform .1s}
+.swatch:hover{border-color:var(--line2)}
+.swatch.sel{border-color:var(--signal);box-shadow:0 0 0 1px var(--signal)}
+.swatch canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+.swatch .cap{position:absolute;left:0;right:0;bottom:0;font-size:9.5px;letter-spacing:.04em;padding:3px 5px;background:linear-gradient(0deg,rgba(6,9,11,.92),transparent);color:var(--mist2)}
+.swatch.sel .cap{color:var(--signal)}
+
+.controls{display:flex;flex-wrap:wrap;gap:16px;margin-top:15px;padding-top:14px;border-top:1px solid var(--line)}
+.ctl{display:flex;flex-direction:column;gap:7px}
+.ctl .k{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mist)}
+.seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{font-family:var(--mono);font-size:12px;background:transparent;color:var(--mist2);border:none;padding:6px 10px;cursor:pointer;border-right:1px solid var(--line);transition:background .12s,color .12s}
+.seg button:last-child{border-right:none}
+.seg button:hover{background:var(--raise)}
+.seg button.on{background:var(--signal);color:#161009;font-weight:600}
+
+/* glcm + signature */
+.glcm-row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.glcm-box{display:flex;flex-direction:column;gap:7px}
+canvas.glcm{width:176px;height:176px;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated;background:#05070a}
+.axl{font-size:9.5px;color:var(--mist);letter-spacing:.1em;text-align:center}
+.axl-y{writing-mode:vertical-rl;transform:rotate(180deg)}
+.glcm-frame{display:grid;grid-template-columns:auto 1fr;grid-template-rows:1fr auto;gap:4px;align-items:center}
+.sig{flex:1 1 190px;min-width:190px;display:flex;flex-direction:column;gap:9px}
+.feat{display:grid;grid-template-columns:74px 1fr 52px;align-items:center;gap:9px}
+.feat .fn{font-size:11px;color:var(--mist2);letter-spacing:.03em}
+.feat .track{height:7px;background:var(--panel2);border-radius:4px;overflow:hidden;border:1px solid var(--line)}
+.feat .fill{height:100%;background:linear-gradient(90deg,#8c2981,var(--signal));border-radius:4px;transition:width .35s cubic-bezier(.2,.7,.2,1)}
+.feat .fv{font-size:11.5px;color:var(--chalk);text-align:right;font-variant-numeric:tabular-nums}
+
+/* feature space */
+canvas.fs{width:100%;aspect-ratio:1.28;display:block;border:1px solid var(--line);border-radius:8px;background:#0a0f13;cursor:pointer}
+.axpick{display:flex;gap:16px;margin-top:12px;flex-wrap:wrap}
+
+/* composite */
+.comp-wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.comp-hold{position:relative;flex:0 0 auto}
+canvas.comp{width:340px;height:340px;max-width:100%;display:block;border:1px solid var(--line);border-radius:8px;image-rendering:pixelated;cursor:crosshair}
+.comp-side{flex:1 1 150px;min-width:150px;display:flex;flex-direction:column;gap:12px}
+.readout{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:11px 12px}
+.readout .k{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mist)}
+.readout .v{font-family:var(--display);font-size:19px;font-weight:600;color:var(--signal);margin-top:3px}
+.readout .v.sm{font-size:14px;color:var(--chalk)}
+.hint{font-size:11px;color:var(--mist);line-height:1.5}
+.legend{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--mist)}
+.legend .ramp{height:8px;flex:1;border-radius:4px;background:linear-gradient(90deg,#000004,#3b0f70,#8c2981,#de4968,#fe9f6d,#fcfdbf)}
+
+footer{margin-top:22px;color:var(--mist);font-size:11.5px;line-height:1.6;border-top:1px solid var(--line);padding-top:14px}
+footer code{color:var(--mist2);background:var(--panel2);padding:1px 5px;border-radius:4px;font-size:11px}
+.iso{color:var(--signal)}
+@media (max-width:900px){
+  .grid{grid-template-columns:1fr}
+  canvas.comp{width:100%;height:auto;aspect-ratio:1}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+
+<div class="wrap">
+  <div class="masthead">
+    <h1>The Texture Round-Trip
+      <span class="sub">Everything below is one object, viewed four ways. Touch any view to move through the others.</span>
+    </h1>
+    <div style="text-align:right">
+      <div class="eyebrow">GLCM · Haralick</div>
+      <div style="font-size:11px;color:var(--mist);margin-top:4px">8 gray levels · symmetric</div>
+    </div>
+  </div>
+
+  <!-- live pipeline -->
+  <div class="spine" id="spine">
+    <div class="stage" data-stage="0">
+      <span class="n">01 — pixels</span>
+      <span class="t">Visible texture</span>
+      <span class="bar"></span>
+    </div>
+    <div class="link" data-link="0"><svg viewBox="0 0 42 22"><path class="arw fwd" d="M6 8 h24 M26 4 l6 4 -6 4" fill="none" stroke-width="1.4"/><path class="arw rev" d="M36 15 h-24 M16 11 l-6 4 6 4" fill="none" stroke-width="1.4"/><circle class="pulse" cx="21" cy="11" r="2.2"/></svg></div>
+    <div class="stage" data-stage="1">
+      <span class="n">02 — measure</span>
+      <span class="t">GLCM signature</span>
+      <span class="bar"></span>
+    </div>
+    <div class="link" data-link="1"><svg viewBox="0 0 42 22"><path class="arw fwd" d="M6 8 h24 M26 4 l6 4 -6 4" fill="none" stroke-width="1.4"/><path class="arw rev" d="M36 15 h-24 M16 11 l-6 4 6 4" fill="none" stroke-width="1.4"/><circle class="pulse" cx="21" cy="11" r="2.2"/></svg></div>
+    <div class="stage" data-stage="2">
+      <span class="n">03 — embed</span>
+      <span class="t">Feature space</span>
+      <span class="bar"></span>
+    </div>
+    <div class="link" data-link="2"><svg viewBox="0 0 42 22"><path class="arw fwd" d="M6 8 h24 M26 4 l6 4 -6 4" fill="none" stroke-width="1.4"/><path class="arw rev" d="M36 15 h-24 M16 11 l-6 4 6 4" fill="none" stroke-width="1.4"/><circle class="pulse" cx="21" cy="11" r="2.2"/></svg></div>
+    <div class="stage" data-stage="3">
+      <span class="n">04 — find</span>
+      <span class="t">Localization</span>
+      <span class="bar"></span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- 01 -->
+    <div class="card" data-card="0">
+      <div class="chead" data-ch="0"><span class="dot"></span><span class="lbl">Visible texture</span><span class="idx">01</span></div>
+      <div class="gal" id="gal"></div>
+      <div class="controls">
+        <div class="ctl">
+          <span class="k">offset direction θ</span>
+          <div class="seg" id="segAngle"></div>
+        </div>
+        <div class="ctl">
+          <span class="k">offset distance d</span>
+          <div class="seg" id="segDist"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 02 -->
+    <div class="card" data-card="1">
+      <div class="chead" data-ch="1"><span class="dot"></span><span class="lbl">GLCM signature</span><span class="idx">02</span></div>
+      <div class="glcm-row">
+        <div class="glcm-box">
+          <div class="glcm-frame">
+            <span class="axl axl-y">gray level j →</span>
+            <canvas class="glcm" id="glcm" width="176" height="176"></canvas>
+            <span></span>
+            <span class="axl">gray level i →</span>
+          </div>
+        </div>
+        <div class="sig" id="sig"></div>
+      </div>
+    </div>
+
+    <!-- 03 -->
+    <div class="card" data-card="2">
+      <div class="chead" data-ch="2"><span class="dot"></span><span class="lbl">Feature space</span><span class="idx">03</span></div>
+      <canvas class="fs" id="fs" width="520" height="406"></canvas>
+      <div class="axpick">
+        <div class="ctl"><span class="k">x-axis</span><div class="seg" id="segX"></div></div>
+        <div class="ctl"><span class="k">y-axis</span><div class="seg" id="segY"></div></div>
+      </div>
+    </div>
+
+    <!-- 04 -->
+    <div class="card" data-card="3">
+      <div class="chead" data-ch="3"><span class="dot"></span><span class="lbl">Localization</span><span class="idx">04</span></div>
+      <div class="comp-wrap">
+        <div class="comp-hold">
+          <canvas class="comp" id="comp" width="384" height="384"></canvas>
+        </div>
+        <div class="comp-side">
+          <div class="readout"><div class="k">matches found</div><div class="v" id="roMatch">—</div></div>
+          <div class="readout"><div class="k">clicked region</div><div class="v sm" id="roClick">click the map</div></div>
+          <div class="legend"><span>near</span><span class="ramp"></span><span>far</span></div>
+          <div class="hint">Selecting a texture lights every region whose signature classifies to it. Click any region to run the pipeline <span class="iso">backward</span> — from a spot in the image to its texture, matrix, and point in feature space.</div>
+          <button class="seg" id="regen" style="border-radius:7px;align-self:flex-start"><span style="padding:6px 12px">↻ new scene</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    One texture is measured by a co-occurrence matrix into five Haralick numbers, those five numbers are a single point in feature space, and a point in feature space is a rule for finding that texture anywhere in a larger image — so the arrows run both ways. In a real project this is <code>skimage.feature.graycomatrix</code> + <code>graycoprops</code> over a sliding window; the JavaScript here computes the identical quantities (contrast, homogeneity, energy, correlation, entropy) on 8-level, symmetric matrices.
+  </footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+const LEVELS=8;
+const F=["contrast","homogeneity","energy","correlation","entropy"];
+const FSHORT={contrast:"contrast",homogeneity:"homog.",energy:"energy",correlation:"corr.",entropy:"entropy"};
+
+// ---- rng ----
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+// ---- texture field generators (return Float32 0..1) ----
+const TEX=[
+ {id:0,name:"checker",gen:(w,h,r)=>{const a=new Float32Array(w*h),s=3;for(let y=0;y<h;y++)for(let x=0;x<w;x++)a[y*w+x]=((((x/s)|0)+((y/s)|0))&1)*0.9+0.05+(r()-.5)*0.06;return a;}},
+ {id:1,name:"v-stripes",gen:(w,h,r)=>{const a=new Float32Array(w*h),p=5;for(let y=0;y<h;y++)for(let x=0;x<w;x++)a[y*w+x]=0.5+0.44*Math.sin(2*Math.PI*x/p)+(r()-.5)*0.06;return a;}},
+ {id:2,name:"d-stripes",gen:(w,h,r)=>{const a=new Float32Array(w*h),p=7;for(let y=0;y<h;y++)for(let x=0;x<w;x++)a[y*w+x]=0.5+0.44*Math.sin(2*Math.PI*(x+y)/p)+(r()-.5)*0.06;return a;}},
+ {id:3,name:"speckle",gen:(w,h,r)=>{const a=new Float32Array(w*h);for(let i=0;i<w*h;i++)a[i]=r();return a;}},
+ {id:4,name:"blobs",gen:(w,h,r)=>{const cw=Math.max(2,(w/8)|0),ch=Math.max(2,(h/8)|0),c=new Float32Array(cw*ch);for(let i=0;i<cw*ch;i++)c[i]=r();const a=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const cx=Math.min(cw-1,(x*cw/w)|0),cy=Math.min(ch-1,(y*ch/h)|0);a[y*w+x]=c[cy*cw+cx]+(r()-.5)*0.05;}return a;}},
+ {id:5,name:"gradient",gen:(w,h,r)=>{const a=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)a[y*w+x]=(x+y)/(w+h-2)+(r()-.5)*0.04;return a;}},
+];
+const COLORS=["#e9b44c","#4fd1c5","#c586e0","#7aa2f7","#f77f7f","#7fd18a"]; // per-texture id color
+
+// ---- quantize ----
+function quantize(a){let mn=Infinity,mx=-Infinity;for(let i=0;i<a.length;i++){if(a[i]<mn)mn=a[i];if(a[i]>mx)mx=a[i];}const rng=(mx-mn)||1e-9,q=new Uint8Array(a.length);for(let i=0;i<a.length;i++){let v=((a[i]-mn)/rng*LEVELS)|0;if(v<0)v=0;if(v>=LEVELS)v=LEVELS-1;q[i]=v;}return q;}
+
+// ---- glcm (symmetric, normalized) ----
+function glcm(q,w,h,dx,dy){const G=new Float64Array(LEVELS*LEVELS);let n=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const nx=x+dx,ny=y+dy;if(nx>=0&&nx<w&&ny>=0&&ny<h){const i=q[y*w+x],j=q[ny*w+nx];G[i*LEVELS+j]++;G[j*LEVELS+i]++;n+=2;}}if(n>0)for(let k=0;k<G.length;k++)G[k]/=n;return G;}
+
+// ---- haralick features ----
+function haralick(P){let contrast=0,energy=0,homog=0,mui=0,muj=0,ent=0;
+  for(let i=0;i<LEVELS;i++)for(let j=0;j<LEVELS;j++){const p=P[i*LEVELS+j];if(p===0)continue;const d=i-j;contrast+=p*d*d;energy+=p*p;homog+=p/(1+d*d);ent-=p*Math.log2(p);mui+=i*p;muj+=j*p;}
+  let si=0,sj=0,cov=0;
+  for(let i=0;i<LEVELS;i++)for(let j=0;j<LEVELS;j++){const p=P[i*LEVELS+j];if(p===0)continue;si+=p*(i-mui)*(i-mui);sj+=p*(j-muj)*(j-muj);cov+=p*(i-mui)*(j-muj);}
+  si=Math.sqrt(si);sj=Math.sqrt(sj);
+  const corr=(si>1e-9&&sj>1e-9)?cov/(si*sj):0;
+  return {contrast,homogeneity:homog,energy,correlation:corr,entropy:ent};
+}
+
+// ---- offsets ----
+const ANGLES=[{lbl:"0°",dx:1,dy:0},{lbl:"45°",dx:1,dy:-1},{lbl:"90°",dx:0,dy:-1},{lbl:"135°",dx:-1,dy:-1}];
+const DISTS=[1,2,3];
+
+// ---- state ----
+const S={sel:0,ang:0,dist:0,ax:"contrast",ay:"homogeneity"};
+
+// ---- prototype fields (clean, fixed) ----
+const PROTO_N=96;
+const protoQ=TEX.map(t=>quantize(t.gen(PROTO_N,PROTO_N,mulberry32(1000+t.id*7))));
+let protoFeat=[]; // [{...}] per texture at current offset
+
+// ---- composite scene ----
+const TILE=48, GRID=8, CW=TILE*GRID; // 384
+let tiles=[]; // {tx,ty,tex,q}
+let sceneSeed=42;
+
+function buildScene(seed){
+  const r=mulberry32(seed);
+  // voronoi-ish seeds, first 6 guarantee all textures
+  const seeds=[];
+  for(let k=0;k<6;k++)seeds.push({x:r(),y:r(),tex:k});
+  for(let k=0;k<7;k++)seeds.push({x:r(),y:r(),tex:(r()*TEX.length)|0});
+  tiles=[];
+  for(let gy=0;gy<GRID;gy++)for(let gx=0;gx<GRID;gx++){
+    const cx=(gx+.5)/GRID, cy=(gy+.5)/GRID;
+    let best=0,bd=Infinity;
+    for(const s of seeds){const d=(s.x-cx)**2+(s.y-cy)**2;if(d<bd){bd=d;best=s.tex;}}
+    const q=quantize(TEX[best].gen(TILE,TILE,mulberry32(seed*97+gy*GRID+gx+1)));
+    tiles.push({gx,gy,tex:best,q});
+  }
+  computeAll();
+  drawComposite(true);
+}
+
+// ---- magma colormap ----
+const MAG=[[0,0,4],[24,15,62],[69,15,118],[115,31,129],[161,47,116],[206,68,95],[243,101,73],[251,155,77],[253,205,114],[252,253,191]];
+function magma(t){t=Math.max(0,Math.min(1,t));const f=t*(MAG.length-1),i=f|0,fr=f-i,a=MAG[i],b=MAG[Math.min(MAG.length-1,i+1)];return[a[0]+(b[0]-a[0])*fr,a[1]+(b[1]-a[1])*fr,a[2]+(b[2]-a[2])*fr];}
+
+// ---- compute prototypes + tile features at current offset ----
+let protoStd; // {mean:{}, std:{}}
+function computeAll(){
+  const off=ANGLES[S.ang],d=DISTS[S.dist],dx=off.dx*d,dy=off.dy*d;
+  protoFeat=protoQ.map(q=>haralick(glcm(q,PROTO_N,PROTO_N,dx,dy)));
+  // standardization stats from prototypes
+  const mean={},std={};
+  F.forEach(f=>{let m=0;protoFeat.forEach(pf=>m+=pf[f]);m/=protoFeat.length;let v=0;protoFeat.forEach(pf=>v+=(pf[f]-m)**2);v=Math.sqrt(v/protoFeat.length)||1e-6;mean[f]=m;std[f]=v;});
+  protoStd={mean,std};
+  // tile features + nearest-prototype classification
+  tiles.forEach(t=>{
+    t.feat=haralick(glcm(t.q,TILE,TILE,dx,dy));
+    let best=0,bd=Infinity;
+    for(let k=0;k<protoFeat.length;k++){let s=0;F.forEach(f=>{const dd=(t.feat[f]-protoFeat[k][f])/std[f];s+=dd*dd;});if(s<bd){bd=s;best=k;}}
+    t.cls=best;t.dist2=bd;
+  });
+}
+
+// ---- gallery ----
+const gal=document.getElementById("gal");
+TEX.forEach(t=>{
+  const d=document.createElement("div");d.className="swatch"+(t.id===S.sel?" sel":"");d.dataset.tex=t.id;
+  const cv=document.createElement("canvas");cv.width=48;cv.height=48;
+  const q=quantize(t.gen(48,48,mulberry32(500+t.id)));const ctx=cv.getContext("2d");const im=ctx.createImageData(48,48);
+  for(let i=0;i<q.length;i++){const g=Math.round(q[i]/(LEVELS-1)*255);im.data[i*4]=g;im.data[i*4+1]=g;im.data[i*4+2]=g;im.data[i*4+3]=255;}
+  ctx.putImageData(im,0,0);
+  const cap=document.createElement("div");cap.className="cap";cap.textContent=t.name;
+  d.appendChild(cv);d.appendChild(cap);gal.appendChild(d);
+  d.addEventListener("click",()=>select(t.id,"fwd"));
+});
+
+// ---- segmented controls ----
+function buildSeg(el,items,getOn,onPick){el.innerHTML="";items.forEach((it,i)=>{const b=document.createElement("button");b.textContent=it;if(getOn(i))b.classList.add("on");b.addEventListener("click",()=>onPick(i));el.appendChild(b);});}
+function refreshSegs(){
+  buildSeg(document.getElementById("segAngle"),ANGLES.map(a=>a.lbl),i=>i===S.ang,i=>{S.ang=i;computeAll();renderAll("fwd");drawComposite();});
+  buildSeg(document.getElementById("segDist"),DISTS.map(d=>"d="+d),i=>i===S.dist,i=>{S.dist=i;computeAll();renderAll("fwd");drawComposite();});
+  buildSeg(document.getElementById("segX"),F.map(f=>FSHORT[f]),i=>F[i]===S.ax,i=>{S.ax=F[i];drawFS();});
+  buildSeg(document.getElementById("segY"),F.map(f=>FSHORT[f]),i=>F[i]===S.ay,i=>{S.ay=F[i];drawFS();});
+}
+
+// ---- draw glcm heatmap ----
+const glcmCv=document.getElementById("glcm"),gctx=glcmCv.getContext("2d");
+let curG=null;
+function drawGLCM(){
+  const off=ANGLES[S.ang],d=DISTS[S.dist];
+  curG=glcm(protoQ[S.sel],PROTO_N,PROTO_N,off.dx*d,off.dy*d);
+  let mx=0;for(let k=0;k<curG.length;k++)if(curG[k]>mx)mx=curG[k];
+  const cell=176/LEVELS;gctx.clearRect(0,0,176,176);
+  for(let i=0;i<LEVELS;i++)for(let j=0;j<LEVELS;j++){
+    const v=curG[i*LEVELS+j],t=mx>0?Math.sqrt(v/mx):0,c=magma(t);
+    gctx.fillStyle=`rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+    gctx.fillRect(i*cell,(LEVELS-1-j)*cell,Math.ceil(cell),Math.ceil(cell));
+  }
+}
+
+// ---- draw signature bars ----
+const sigEl=document.getElementById("sig");
+function drawSig(){
+  const feat=protoFeat[S.sel];sigEl.innerHTML="";
+  F.forEach(f=>{
+    let mn=Infinity,mx=-Infinity;protoFeat.forEach(pf=>{if(pf[f]<mn)mn=pf[f];if(pf[f]>mx)mx=pf[f];});
+    const frac=mx>mn?(feat[f]-mn)/(mx-mn):0.5;
+    const row=document.createElement("div");row.className="feat";
+    row.innerHTML=`<span class="fn">${f}</span><div class="track"><div class="fill" style="width:${(8+frac*92).toFixed(0)}%"></div></div><span class="fv">${feat[f].toFixed(3)}</span>`;
+    sigEl.appendChild(row);
+  });
+}
+
+// ---- feature space ----
+const fsCv=document.getElementById("fs"),fctx=fsCv.getContext("2d");
+let fsPts=[]; // prototype pixel positions for hit testing
+function drawFS(){
+  const W=fsCv.width,H=fsCv.height,pad=44;
+  fctx.clearRect(0,0,W,H);
+  fctx.fillStyle="#0a0f13";fctx.fillRect(0,0,W,H);
+  const xf=S.ax,yf=S.ay;
+  let xmn=Infinity,xmx=-Infinity,ymn=Infinity,ymx=-Infinity;
+  protoFeat.forEach(p=>{xmn=Math.min(xmn,p[xf]);xmx=Math.max(xmx,p[xf]);ymn=Math.min(ymn,p[yf]);ymx=Math.max(ymx,p[yf]);});
+  tiles.forEach(t=>{xmn=Math.min(xmn,t.feat[xf]);xmx=Math.max(xmx,t.feat[xf]);ymn=Math.min(ymn,t.feat[yf]);ymx=Math.max(ymx,t.feat[yf]);});
+  const px=v=>pad+((v-xmn)/((xmx-xmn)||1))*(W-pad*1.4-pad);
+  const py=v=>H-pad-((v-ymn)/((ymx-ymn)||1))*(H-pad*1.4-pad);
+  // grid
+  fctx.strokeStyle="#1c2831";fctx.lineWidth=1;
+  for(let g=0;g<=4;g++){const gx=pad+g/4*(W-pad*1.4-pad),gy=H-pad-g/4*(H-pad*1.4-pad);fctx.beginPath();fctx.moveTo(gx,pad*0.5);fctx.lineTo(gx,H-pad);fctx.stroke();fctx.beginPath();fctx.moveTo(pad,gy);fctx.lineTo(W-pad*0.4,gy);fctx.stroke();}
+  // tile cloud
+  tiles.forEach(t=>{
+    fctx.beginPath();fctx.arc(px(t.feat[xf]),py(t.feat[yf]),2.6,0,7);
+    fctx.fillStyle=t.cls===S.sel?"rgba(233,180,76,.55)":"rgba(124,138,150,.28)";fctx.fill();
+  });
+  // prototypes
+  fsPts=[];
+  protoFeat.forEach((p,k)=>{
+    const X=px(p[xf]),Y=py(p[yf]);fsPts.push({x:X,y:Y,id:k});
+    const seld=k===S.sel;
+    fctx.beginPath();fctx.arc(X,Y,seld?8:5.5,0,7);
+    fctx.fillStyle=COLORS[k];fctx.globalAlpha=seld?1:.85;fctx.fill();fctx.globalAlpha=1;
+    if(seld){fctx.strokeStyle="#fff";fctx.lineWidth=1.5;fctx.stroke();fctx.beginPath();fctx.arc(X,Y,13,0,7);fctx.strokeStyle="rgba(233,180,76,.6)";fctx.stroke();}
+    fctx.fillStyle=seld?"#fff":"#9fb0bc";fctx.font=seld?"600 11px 'JetBrains Mono',monospace":"400 10px 'JetBrains Mono',monospace";
+    fctx.fillText(TEX[k].name,X+11,Y+4);
+  });
+  // axis labels
+  fctx.fillStyle="#7C8A96";fctx.font="10px 'JetBrains Mono',monospace";
+  fctx.fillText(xf+" →",W-pad-8-fctx.measureText(xf+" →").width,H-pad+26);
+  fctx.save();fctx.translate(16,pad+4);fctx.rotate(-Math.PI/2);fctx.fillText("← "+yf,0,0);fctx.restore();
+}
+fsCv.addEventListener("click",e=>{
+  const r=fsCv.getBoundingClientRect(),sx=fsCv.width/r.width,sy=fsCv.height/r.height;
+  const mx=(e.clientX-r.left)*sx,my=(e.clientY-r.top)*sy;
+  let best=-1,bd=400;
+  fsPts.forEach(p=>{const d=(p.x-mx)**2+(p.y-my)**2;if(d<bd){bd=d;best=p.id;}});
+  if(best>=0)select(best,"lat");
+});
+
+// ---- composite ----
+const compCv=document.getElementById("comp"),cctx=compCv.getContext("2d");
+cctx.imageSmoothingEnabled=false;
+let baseImg=null;
+function drawComposite(rebuild){
+  if(rebuild||!baseImg){
+    baseImg=cctx.createImageData(CW,CW);
+    tiles.forEach(t=>{for(let y=0;y<TILE;y++)for(let x=0;x<TILE;x++){const g=Math.round(t.q[y*TILE+x]/(LEVELS-1)*255);const px=(t.gx*TILE+x),py=(t.gy*TILE+y),idx=(py*CW+px)*4;baseImg.data[idx]=g;baseImg.data[idx+1]=g;baseImg.data[idx+2]=g;baseImg.data[idx+3]=255;}});
+  }
+  cctx.putImageData(baseImg,0,0);
+  // overlay: dim non-matches, outline matches
+  let matches=0;
+  tiles.forEach(t=>{
+    const X=t.gx*TILE,Y=t.gy*TILE;
+    if(t.cls===S.sel){
+      matches++;
+      cctx.fillStyle="rgba(233,180,76,.14)";cctx.fillRect(X,Y,TILE,TILE);
+      cctx.strokeStyle="#e9b44c";cctx.lineWidth=2;cctx.strokeRect(X+1,Y+1,TILE-2,TILE-2);
+    }else{
+      cctx.fillStyle="rgba(8,11,14,.6)";cctx.fillRect(X,Y,TILE,TILE);
+    }
+  });
+  document.getElementById("roMatch").textContent=matches+" / "+tiles.length;
+}
+compCv.addEventListener("click",e=>{
+  const r=compCv.getBoundingClientRect(),sx=CW/r.width,sy=CW/r.height;
+  const gx=Math.min(GRID-1,Math.max(0,((e.clientX-r.left)*sx/TILE)|0));
+  const gy=Math.min(GRID-1,Math.max(0,((e.clientY-r.top)*sy/TILE)|0));
+  const t=tiles.find(tt=>tt.gx===gx&&tt.gy===gy);
+  if(!t)return;
+  document.getElementById("roClick").textContent="→ "+TEX[t.cls].name;
+  select(t.cls,"rev");
+});
+document.getElementById("regen").addEventListener("click",()=>{sceneSeed=(Math.random()*1e6)|0;buildScene(sceneSeed);renderAll("fwd");});
+
+// ---- pipeline spine animation ----
+const stagesEl=[...document.querySelectorAll(".stage")];
+const linksEl=[...document.querySelectorAll(".link")];
+const cheadEl=[...document.querySelectorAll(".chead")];
+const cardEl=[...document.querySelectorAll(".card")];
+function lightPipeline(dir){
+  // dir: 'fwd' start@0, 'rev' start@3, 'lat' start@2
+  stagesEl.forEach(s=>s.classList.add("active"));
+  cheadEl.forEach(c=>c.classList.add("on"));
+  cardEl.forEach(c=>c.classList.add("act"));
+  linksEl.forEach(l=>{l.classList.remove("flow-fwd","flow-rev","lit-fwd","lit-rev","lit-both");});
+  linksEl.forEach((l,i)=>{
+    if(dir==="fwd"){l.classList.add("lit-fwd");setTimeout(()=>l.classList.add("flow-fwd"),i*90);}
+    else if(dir==="rev"){l.classList.add("lit-rev");setTimeout(()=>l.classList.add("flow-rev"),(linksEl.length-1-i)*90);}
+    else{l.classList.add("lit-both");setTimeout(()=>l.classList.add(i<2?"flow-rev":"flow-fwd"),Math.abs(i-1.5)*90);}
+  });
+  setTimeout(()=>linksEl.forEach(l=>l.classList.remove("flow-fwd","flow-rev")),900);
+}
+
+// ---- select ----
+function select(id,dir){
+  S.sel=id;
+  document.querySelectorAll(".swatch").forEach(s=>s.classList.toggle("sel",+s.dataset.tex===id));
+  renderAll(dir||"fwd");
+}
+function renderAll(dir){
+  drawGLCM();drawSig();drawFS();drawComposite();lightPipeline(dir);
+}
+
+// ---- init ----
+refreshSegs();
+buildScene(sceneSeed);
+select(0,"fwd");
+})();
+</script>
